@@ -38,6 +38,7 @@ ACTIONS = {
     'protocol': ('Configure VPN listener', 'service port', True),
     'proxy': ('Configure WebSocket', 'port ssh|openvpn|both', True),
     'tls-info': ('TLS certificate', None, False),
+    'tls-issue': ("Issue Let's Encrypt certificate", 'domain email', True),
     'banner': ('Set SSH login banner', 'message', True),
     'deploy': ('Auto setup', 'fast|full', True),
     'watchdog': ('Watchdog', 'on|off', True),
@@ -57,7 +58,7 @@ ACTIONS = {
 PANELS = {
     'accounts': ('Accounts', ('users', 'card', 'create', 'trial', 'batch', 'password', 'renew',
                               'limit', 'lock', 'unlock', 'disconnect', 'remove')),
-    'workers': ('VPN workers', ('health', 'verify', 'services', 'logs', 'protocol', 'proxy', 'tls-info',
+    'workers': ('VPN workers', ('health', 'verify', 'services', 'logs', 'protocol', 'proxy', 'tls-info', 'tls-issue',
                                   'deploy', 'watchdog', 'limiter', 'ufw', 'blueprint')),
     'backups': ('Backups and maintenance', ('backup', 'backups', 'restore', 'prune', 'schedule', 'diagnostics', 'speed',
                                                         'traffic', 'banner', 'torrent')),
@@ -141,6 +142,8 @@ class AdminBot(Bot):
                 fields = fields[:1] if action != 'banner' else []
             target = ' · '.join(fields)[:180]
             summary = (target + '\n\n' if target else '') + 'Confirm this server change within 3 minutes.'
+            if action == 'tls-issue':
+                summary += "\n\nPort 80 must be free and reachable. Confirming accepts the Let's Encrypt subscriber agreement."
             self.send(title, summary, [
                 [button('Confirm', 'confirm:' + stamp, 'danger' if action in ('remove', 'prune', 'restore') else 'success'),
                  button('Cancel', 'panel:home')]])
@@ -347,6 +350,8 @@ def run_action(manager, action, args):
             return 'WebSocket listener configured.'
         if action == 'tls-info':
             return manager.tls_info()
+        if action == 'tls-issue':
+            return 'Installed certificate for ' + manager.issue_tls_cert(*values)
         if action == 'banner':
             import login_banner
             login_banner.apply(manager, values[0])

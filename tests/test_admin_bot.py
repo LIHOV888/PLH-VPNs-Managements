@@ -95,5 +95,39 @@ class AdminDashboard(unittest.TestCase):
         self.assertEqual(bot.command(25, '/help'), 'Access denied.')
 
 
+class CertificateManagement(unittest.TestCase):
+    def test_issue_uses_standalone_and_installs_a_renewal_hook(self):
+        import manager
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            hook = Path(directory) / 'deploy' / '90-plhvpn'
+            with patch.object(manager, 'CERTBOT_HOOK', hook), \
+                 patch.object(manager, 'free_port') as free_port, \
+                 patch.object(manager.shutil, 'which', return_value='/usr/bin/certbot'), \
+                 patch.object(manager, 'run') as run, patch.object(manager, 'import_tls_cert') as install:
+                self.assertEqual(manager.issue_tls_cert('VPN.Example.net', 'owner@example.net'), 'vpn.example.net')
+            free_port.assert_called_once_with(80)
+            self.assertIn('--standalone', run.call_args.args)
+            self.assertIn('vpn.example.net', run.call_args.args)
+            self.assertEqual(run.call_args.kwargs['env']['PLH_CERTBOT_ISSUING'], '1')
+            lineage = install.call_args.kwargs['managed_lineage']
+            self.assertEqual(install.call_args.args[0], manager.CERTBOT_LIVE / lineage / 'fullchain.pem')
+            self.assertIn('"${PLH_CERTBOT_ISSUING:-0}"', hook.read_text(encoding='utf-8'))
+
+    def test_renew_ignores_other_certbot_certificates(self):
+        import manager
+
+        lineage = 'plhvpn-' + 'a' * 20
+        managed = manager.CERTBOT_LIVE / lineage
+        with patch.object(manager, 'load', return_value={'tls_certbot_lineage': lineage}), \
+             patch.object(manager, 'import_tls_cert') as install:
+            manager.renew_tls_cert('/etc/letsencrypt/live/unrelated-domain')
+            install.assert_not_called()
+            manager.renew_tls_cert(str(managed))
+        install.assert_called_once_with(managed / 'fullchain.pem', managed / 'privkey.pem',
+                                        managed_lineage=lineage)
+
+
 if __name__ == '__main__':
     unittest.main()

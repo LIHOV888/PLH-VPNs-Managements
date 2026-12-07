@@ -7,6 +7,7 @@ import datetime as dt
 import fcntl
 import getpass
 import grp
+import hashlib
 import ipaddress
 import json
 import os
@@ -37,6 +38,8 @@ from tunnel import serve_listeners as tunnel_serve
 
 CONFIG = Path('/etc/vpnmanager/config.json')
 STATE = Path('/var/lib/vpnmanager')
+CERTBOT_LIVE = Path('/etc/letsencrypt/live')
+CERTBOT_HOOK = Path('/etc/letsencrypt/renewal-hooks/deploy/90-plhvpn')
 GROUP = 'vpnmanager'
 DEFAULTS = {'host': '0.0.0.0', 'ssh_port': 22, 'tunnel_port': 80, 'tls_port': 443,
             'online_port': 81, 'online_app_limit': 2500, 'squid_port': 3128, 'openvpn_port': 1194,
@@ -772,7 +775,7 @@ def diagnostics(config):
     print('Account counts are sessions, not unique people; SSH and OpenVPN may count the same person twice.')
 
 
-def import_tls_cert(cert_file, key_file):
+def import_tls_cert(cert_file, key_file, managed_lineage=None):
     cert_path, key_path = Path(cert_file), Path(key_file)
     if not cert_path.is_file() or not key_path.is_file():
         raise ValueError('Certificate or private key file was not found.')
@@ -788,10 +791,51 @@ def import_tls_cert(cert_file, key_file):
     write('/etc/vpnmanager/tls.key', key_text, 0o600)
     write('/etc/vpnmanager/tls.pem', key_text.rstrip() + '\n' + cert_text.rstrip() + '\n', 0o600)
     config = load()
+    if managed_lineage:
+        config['tls_certbot_lineage'] = managed_lineage
+        save(config)
+    elif 'tls_certbot_lineage' in config:
+        del config['tls_certbot_lineage']
+        save(config)
     if 'tls' in config.get('enabled', []):
         run('systemctl', 'restart', SERVICES['tls'])
     if 'online' in config.get('enabled', []) and config.get('online_tls'):
         run('systemctl', 'restart', SERVICES['online'])
+
+
+def issue_tls_cert(domain, email):
+    import extras
+
+    domain = endpoint(domain).lower()
+    if ':' in domain or '.' not in domain or not any(char.isalpha() for char in domain):
+        raise ValueError('Enter a public DNS name for the certificate.')
+    if not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email) or len(email) > 254:
+        raise ValueError('Enter a valid email address.')
+    free_port(80)
+    if not shutil.which('certbot'):
+        extras.package(sys.modules[__name__], 'certbot')
+    name = 'plhvpn-' + hashlib.sha256(domain.encode()).hexdigest()[:20]
+    run('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos',
+        '--cert-name', name, '--email', email, '--domains', domain,
+        env={**os.environ, 'PLH_CERTBOT_ISSUING': '1'})
+    lineage = CERTBOT_LIVE / name
+    import_tls_cert(lineage / 'fullchain.pem', lineage / 'privkey.pem', managed_lineage=name)
+    CERTBOT_HOOK.parent.mkdir(parents=True, exist_ok=True)
+    write(CERTBOT_HOOK, '''#!/bin/sh
+[ "${PLH_CERTBOT_ISSUING:-0}" != 1 ] || exit 0
+[ -x /usr/local/bin/vpnmanager ] || exit 0
+exec /usr/local/bin/vpnmanager tls-renew
+''', 0o755)
+    return domain
+
+
+def renew_tls_cert(lineage):
+    configured = load().get('tls_certbot_lineage')
+    if not configured or not re.fullmatch(r'plhvpn-[0-9a-f]{20}', configured):
+        return
+    path = CERTBOT_LIVE / configured
+    if lineage == str(path):
+        import_tls_cert(path / 'fullchain.pem', path / 'privkey.pem', managed_lineage=configured)
 
 
 def tls_info():
@@ -893,7 +937,7 @@ def main():
                                  'enforce-limits', 'serve-bot', 'configure-bot', 'feature', 'auto-setup', 'watchdog',
                                  'worker-status', 'create-user', 'delete-user', 'lock-user', 'unlock-user',
                                  'batch-create', 'export-csv', 'import-csv', 'client-card', 'logs',
-                                 'verify', 'export-blueprint', 'top', 'backup-prune', 'backup-local', 'backup-schedule'])
+                                 'verify', 'export-blueprint', 'top', 'backup-prune', 'backup-local', 'backup-schedule', 'tls-renew'])
     parser.add_argument('name', nargs='?', help='Feature name, bot role, backup path, or service')
     parser.add_argument('--password-file', help='Root-private file containing the backup password')
     parser.add_argument('--endpoint', help='Public IP/domain to use after restore or auto-setup')
@@ -949,6 +993,9 @@ def main():
             else:
                 config['udp_server_name'] = config['endpoint']
                 save(config)
+    elif args.command == 'tls-renew':
+        with manager_lock(blocking=True):
+            renew_tls_cert(os.environ.get('RENEWED_LINEAGE'))
     elif args.command == 'configure-bot':
         from telegram_bot import setup
         with manager_lock(blocking=True):

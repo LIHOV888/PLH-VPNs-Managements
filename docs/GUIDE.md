@@ -24,6 +24,8 @@ The dashboard offers live session counts, account controls, VPN listeners, servi
 
 Daily local backups are opt-in. In the dashboard use **Backups and maintenance → Daily backup schedule** or run `sudo vpnmanager backup-schedule --keep 5`. Stop scheduling with `sudo vpnmanager backup-schedule --disable`. Archives stay on the server in `/var/lib/vpnmanager/backups`. For off-server migration, use the encrypted export in the terminal panel.
 
+To issue a Let's Encrypt certificate, use **VPN workers → Issue Let's Encrypt certificate** in the bot or **10 → 06 → 6** in the terminal. The domain must resolve to the VPN host and TCP port 80 must be free and publicly reachable. The Certbot deploy hook updates the managed stunnel and HTTPS API certificate after successful renewal.
+
 ## Install or update
 
 Public one-line installer (after the repository is public):

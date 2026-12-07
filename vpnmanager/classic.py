@@ -519,18 +519,12 @@ class Classic:
             print('TLS certificate imported and active.')
             return
         if action == 'tls-certbot':
-            domain = self.m.endpoint(input('Domain name pointing to this VPS: ').strip())
-            email = input('Email for Let\'s Encrypt notices: ').strip()
-            if not email or '@' not in email:
-                raise ValueError('Enter a valid email address.')
-            extras.package(self.m, 'certbot')
-            self.m.run('certbot', 'certonly', '--standalone', '--non-interactive', '--agree-tos',
-                       '-m', email, '-d', domain)
-            live = Path('/etc/letsencrypt/live') / domain
-            self.m.import_tls_cert(live / 'fullchain.pem', live / 'privkey.pem')
-            config['endpoint'] = domain
-            self.m.save(config)
-            print(f'Let\'s Encrypt certificate installed for {domain}.')
+            domain = input('Domain name pointing to this VPS: ').strip()
+            email = input("Email for Let's Encrypt notices: ").strip()
+            print("Port 80 must be free and reachable. This accepts the Let's Encrypt subscriber agreement.")
+            if input('Issue certificate? [y/N]: ').strip().lower() == 'y':
+                domain = self.m.issue_tls_cert(domain, email)
+                print(f"Let's Encrypt certificate installed for {domain}.")
             return
         if action in ('stop', 'restart'):
             if name == 'squid':
