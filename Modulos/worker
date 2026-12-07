@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# PLH VPNs Management 2027 (PLH VPN PANEL) local launcher.
+set -euo pipefail
+exec vpnmanager feature 36
