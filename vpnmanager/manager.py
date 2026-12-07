@@ -317,11 +317,9 @@ def wait_listener(name, unit, number, since, protocol=None):
         time.sleep(.2)
 
 
-def start(name, config):
+def restart_service(name, config):
     unit = SERVICES[name]
     since = int(time.time())
-    run('systemctl', 'daemon-reload')
-    run('systemctl', 'enable', unit)
     try:
         run('systemctl', 'restart', unit)
         run('systemctl', 'is-active', '--quiet', unit)
@@ -330,9 +328,16 @@ def start(name, config):
         raise ValueError(f'{name} failed to start.\n{details}') from None
     numbers = [entry['port'] for entry in proxy_config.listeners(config, configured=True)] if name == 'tunnel' else [config[name + '_port']]
     protocol = 'UDP' if (name == 'udp' or (name == 'openvpn' and config.get('openvpn_proto') == 'udp')) else 'TCP'
-    if name in ('openvpn', 'tunnel', 'udp'):
+    if name in ('online', 'openvpn', 'tunnel', 'udp'):
         for number in numbers:
             wait_listener(name, unit, number, since, protocol=protocol)
+    return protocol, numbers
+
+
+def start(name, config):
+    run('systemctl', 'daemon-reload')
+    run('systemctl', 'enable', SERVICES[name])
+    protocol, numbers = restart_service(name, config)
     config['enabled'] = sorted(set(config['enabled']) | {name})
     save(config)
     print(f'{name} started on {protocol} {", ".join(map(str, numbers))}. Allow these ports in your host/provider firewall.')
@@ -887,6 +892,14 @@ def connections():
     Classic(sys.modules[__name__]).connections()
 
 
+def refresh_web(config):
+    for name in ('tunnel', 'online'):
+        unit = SERVICES[name]
+        result = subprocess.run(['systemctl', 'is-active', '--quiet', unit])
+        if result.returncode == 0:
+            restart_service(name, config)
+
+
 def restart_enabled(config):
     if Path('/etc/vpnmanager/sshd_config').exists():
         run('systemctl', 'restart', 'vpnmanager-sshd')
@@ -932,7 +945,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', nargs='?', default='menu',
                         choices=['menu', 'udp-menu', 'worker', 'initialize', 'online', 'diagnostics', 'expire',
-                                 'serve-online', 'serve-tunnel', 'serve-udp', 'refresh-udp', 'refresh-banner',
+                                 'serve-online', 'serve-tunnel', 'serve-udp', 'refresh-udp', 'refresh-banner', 'refresh-web',
                                  'refresh-limiter', 'admit-pam', 'serve-admission', 'restore', 'rebuild',
                                  'enforce-limits', 'serve-bot', 'configure-bot', 'feature', 'auto-setup', 'watchdog',
                                  'worker-status', 'create-user', 'delete-user', 'lock-user', 'unlock-user',
@@ -983,6 +996,9 @@ def main():
         admission.refresh(me)
     elif args.command == 'serve-udp':
         sys.exit(udp_runtime.serve(me))
+    elif args.command == 'refresh-web':
+        with manager_lock(blocking=True):
+            refresh_web(load())
     elif args.command == 'refresh-banner':
         if login_banner.BANNER.exists() and login_banner.BANNER.read_text().strip():
             login_banner.apply(me, login_banner.BANNER.read_text().rstrip('\n'))

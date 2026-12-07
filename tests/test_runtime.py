@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -74,7 +75,9 @@ sshd-auth: unknown [net]
     def test_api_legacy_schema(self):
         server = online.ThreadingHTTPServer(('127.0.0.1', 0), online.Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
-        with patch.object(online, 'collect', return_value={'total': 7}):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(online, 'CONFIG_PATH', Path(directory) / 'config.json'), \
+             patch.object(online, 'collect', return_value={'total': 7}):
             thread.start()
             try:
                 base = f'http://127.0.0.1:{server.server_port}'

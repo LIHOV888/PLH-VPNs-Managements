@@ -43,7 +43,9 @@ with tempfile.TemporaryDirectory() as directory:
         return output.decode(errors='replace')
     first=interactive('1\n')
     assert 'Fresh installation' in first and 'Restore from encrypted backup URL' in first
-    assert ' restore ' not in Path('/tmp/install-calls').read_text()
+    fresh_calls = Path('/tmp/install-calls').read_text()
+    assert ' restore ' not in fresh_calls
+    assert ' refresh-web' in fresh_calls
     second=interactive('2\nhttps://example.com/backup.vpnbak\n')
     assert 'Backup URL:' in second
     assert ' restore https://example.com/backup.vpnbak' in Path('/tmp/install-calls').read_text()

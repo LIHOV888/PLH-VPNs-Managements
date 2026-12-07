@@ -6,7 +6,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, call, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'vpnmanager'))
 import manager
 import udp_runtime
@@ -35,6 +35,37 @@ class ServiceStartup(unittest.TestCase):
         self.assertIn('--since',command.call_args.args)
         self.assertIn('@123',command.call_args.args)
         sleep.assert_not_called()
+
+    def test_refresh_web_waits_for_all_configured_ports(self):
+        config = {
+            'online_port': 8181,
+            'proxy_listeners': [
+                {'port': 2086, 'backends': ['ssh']},
+                {'port': 8880, 'backends': ['openvpn']},
+            ],
+        }
+
+        with patch.object(manager.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+             patch.object(manager, 'run') as command, patch.object(manager, 'wait_listener') as wait:
+            manager.refresh_web(config)
+
+        self.assertEqual(command.call_args_list, [
+            call('systemctl', 'restart', 'vpnmanager-tunnel'),
+            call('systemctl', 'is-active', '--quiet', 'vpnmanager-tunnel'),
+            call('systemctl', 'restart', 'vpnmanager-online'),
+            call('systemctl', 'is-active', '--quiet', 'vpnmanager-online'),
+        ])
+        self.assertEqual(wait.call_args_list, [
+            call('tunnel', 'vpnmanager-tunnel', 2086, ANY, protocol='TCP'),
+            call('tunnel', 'vpnmanager-tunnel', 8880, ANY, protocol='TCP'),
+            call('online', 'vpnmanager-online', 8181, ANY, protocol='TCP'),
+        ])
+
+    def test_refresh_web_leaves_stopped_services_stopped(self):
+        with patch.object(manager.subprocess, 'run', return_value=SimpleNamespace(returncode=3)), \
+             patch.object(manager, 'restart_service') as restart:
+            manager.refresh_web({})
+        restart.assert_not_called()
 
     def test_native_failure_is_not_silenced_as_an_intentional_stop(self):
         with tempfile.TemporaryDirectory() as directory:

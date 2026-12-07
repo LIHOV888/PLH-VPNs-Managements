@@ -100,7 +100,8 @@ if [[ -z "$restore_url" ]]; then
   vpnmanager refresh-limiter
   vpnmanager refresh-udp
   vpnmanager refresh-banner
-  for service in vpnmanager-tunnel vpnmanager-online vpnmanager-watchdog.timer \
+  vpnmanager refresh-web
+  for service in vpnmanager-watchdog.timer \
     vpnmanager-bot-admin vpnmanager-bot-trial vpnmanager-bot-reseller; do
     if systemctl is-active --quiet "$service"; then
       systemctl restart "$service"
